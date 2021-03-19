@@ -30,7 +30,7 @@ on:
 
 #定时触发开始编译(开启定时编译请先关闭SSH,要不然SSH没人管,会卡SSH编译失败)
   schedule:
-    - cron: 0 20 * * 6
+    - cron: 0 23 * * 4
 
 
 #点☆Star触发开始编译
@@ -45,7 +45,7 @@ env:
   CONFIG_FILE: config/e8820s-kaiyuan.config
   DIY_P1_SH: scripts/diy-part1.sh
   DIY_P2_SH: scripts/diy-part2.sh
-  UPLOAD_BIN_DIR: false
+  UPLOAD_BIN_DIR: true
   UPLOAD_FIRMWARE: true
   UPLOAD_COWTRANSFER: true
   UPLOAD_WETRANSFER: true
