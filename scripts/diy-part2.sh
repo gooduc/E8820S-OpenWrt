@@ -19,10 +19,10 @@ sed -i 's/OpenWrt/E8820S/g' package/base-files/files/bin/config_generate
 sed -i 's/OpenWrt/ZTE-E8820S-%s/g' package/kernel/mac80211/files/lib/wifi/mac80211.sh
 
 # 修改闭源驱动2G wifi名称
-sed -i 's/OpenWrt_2G/ZTE-E8820S/g' package/lean/mt/drivers/mt_wifi/files/mt7603.dat
+sed -i 's/OpenWrt_2G/ZTE-E8820/g' package/lean/mt/drivers/mt_wifi/files/mt7603.dat
 
 # 修改闭源驱动5G wifi名称
-sed -i 's/OpenWrt_5G/ZTE-E8820S-5G/g' package/lean/mt/drivers/mt_wifi/files/mt7612.dat
+sed -i 's/OpenWrt_5G/ZTE-E8820-5G/g' package/lean/mt/drivers/mt_wifi/files/mt7612.dat
 
 # 设置密码为空（安装固件时无需密码登陆，然后自己修改想要的密码）
 sed -i 's@.*CYXluq4wUazHjmCDBCqXF*@#&@g' ./package/lean/default-settings/files/zzz-default-settings
@@ -32,6 +32,11 @@ sed -i 's@.*CYXluq4wUazHjmCDBCqXF*@#&@g' ./package/lean/default-settings/files/z
 
 # 更改时区
 sed -i "s/'UTC'/'CST-8'\n        set system.@system[-1].zonename='Asia\/Shanghai'/g" package/base-files/files/bin/config_generate
+
+# 添加额外软件包 add passwall
+# add kengzo 源
+git clone https://github.com/kenzok8/openwrt-packages package/new/kengzo
+git clone https://github.com/kenzok8/small package/new/small
 
 # Clone community packages to package/community
 mkdir package/community
