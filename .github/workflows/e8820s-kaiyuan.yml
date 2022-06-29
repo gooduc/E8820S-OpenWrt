@@ -39,8 +39,9 @@ on:
 
 
 #备份  REPO_URL: https://github.com/nanchuci/lede
+#备份  REPO_URL: https://github.com/gooduc/lede
 env:
-  REPO_URL: https://github.com/gooduc/lede
+  REPO_URL: https://github.com/coolsnowwolf/lede
   REPO_BRANCH: master
   FEEDS_CONF: feeds.conf.default
   CONFIG_FILE: config/e8820s-kaiyuan.config
