@@ -60,8 +60,8 @@ git clone --depth=1 https://github.com/Lienol/openwrt-package
 # Add dnsfilter
 git clone --depth=1 https://github.com/garypang13/luci-app-dnsfilter
 
-# Add luci-app-passwall
-git clone --depth=1 https://github.com/xiaorouji/openwrt-passwall
+# Add luci-app-passwall: 旧源 xiaorouji/openwrt-passwall 已 404，已移除；
+# 代理插件改由 diy-part1.sh 中的 fw876/helloworld feed 提供
 
 # Add luci-app-vssr <M>
 git clone --depth=1 https://github.com/jerrykuku/lua-maxminddb.git
@@ -189,3 +189,27 @@ popd
 #设置FAT为utf8编码
 find target/linux -path "target/linux/*/config-*" | xargs -i sed -i '$a CONFIG_ACPI=y\nCONFIG_X86_ACPI_CPUFREQ=y\n \
 CONFIG_NR_CPUS=128\nCONFIG_FAT_DEFAULT_IOCHARSET="utf8"' {}
+
+# FIX: ffmpeg 9.0.1 在 OpenWrt 未启用 CONFIG_BUILD_PATENTED 时会
+# --disable-decoder="hevc" --disable-parser="hevc"，但 hevcparse 未选中 hevc_sei，
+# 默认启用的 dovi_split 滤镜导致链接 libavcodec.so 报：
+#   undefined reference to `ff_hevc_decode_nal_sei'
+# 同步上游 openwrt/packages 的官方补丁（coolsnowwolf/packages 尚未合入）。
+# 本脚本在 feeds install 之后执行，此处补入 patch 即可在 make prepare 阶段生效。
+FFMPEG_PATCH_DIR="feeds/packages/multimedia/ffmpeg/patches"
+FFMPEG_PATCH_FILE="$FFMPEG_PATCH_DIR/190-configure-hevcparse-select-hevc_sei.patch"
+if [ -d "$FFMPEG_PATCH_DIR" ]; then
+    cat > "$FFMPEG_PATCH_FILE" <<'EOF'
+--- a/configure
++++ b/configure
+@@ -3093,7 +3093,7 @@
+ h264dsp_select="startcode"
+ h264parse_select="golomb"
+ h264_sei_select="golomb itut_t35"
+-hevcparse_select="golomb"
++hevcparse_select="golomb hevc_sei"
+ hevc_sei_select="golomb itut_t35"
+ iso_writer_select="golomb"
+ frame_thread_encoder_deps="encoders threads"
+EOF
+fi
