@@ -9,6 +9,18 @@
 # File name: diy-part2.sh
 # Description: OpenWrt DIY script part 2 (After Update feeds)
 #
+# FIX: GitHub 已于 2024-01-08 停用 SVN 协议，用 sparse git clone 替代 svn co
+gh_get_dir() {
+  local repo="$1" subdir="$2" dest="$3" tmp
+  tmp="$(mktemp -d)"
+  git clone --depth=1 --filter=blob:none --sparse "$repo" "$tmp" || { rm -rf "$tmp"; return 1; }
+  git -C "$tmp" sparse-checkout set "$subdir" || { rm -rf "$tmp"; return 1; }
+  mkdir -p "$(dirname "$dest")"
+  rm -rf "$dest"
+  cp -r "$tmp/$subdir" "$dest"
+  rm -rf "$tmp"
+}
+
 
 # Modify default IP
 #sed -i 's/192.168.1.1/192.168.50.5/g' package/base-files/files/bin/config_generate
@@ -33,7 +45,7 @@ git clone --depth=1 https://github.com/KyleRicardo/MentoHUST-OpenWrt-ipk
 
 # Add minieap & luci-proto-minieap
 git clone --depth=1 https://github.com/ysc3839/luci-proto-minieap
-svn co https://github.com/project-openwrt/openwrt/trunk/package/ntlf9t/minieap
+gh_get_dir https://github.com/project-openwrt/openwrt.git package/ntlf9t/minieap minieap
 
 # Add ServerChan
 git clone --depth=1 https://github.com/tty228/luci-app-serverchan
@@ -72,11 +84,11 @@ git clone --depth=1 https://github.com/project-openwrt/openwrt-tmate
 git clone --depth=1 https://github.com/tindy2013/openwrt-subconverter
 
 # Add gotop
-svn co https://github.com/project-openwrt/openwrt/trunk/package/ctcgfw/gotop
+gh_get_dir https://github.com/project-openwrt/openwrt.git package/ctcgfw/gotop gotop
 
 # Add smartdns
-svn co https://github.com/pymumu/smartdns/trunk/package/openwrt ../smartdns
-svn co https://github.com/project-openwrt/openwrt/trunk/package/ntlf9t/luci-app-smartdns ../luci-app-smartdns
+gh_get_dir https://github.com/pymumu/smartdns.git package/openwrt ../smartdns
+gh_get_dir https://github.com/project-openwrt/openwrt.git package/ntlf9t/luci-app-smartdns ../luci-app-smartdns
 
 # Add luci-udptools
 git clone --depth=1 https://github.com/zcy85611/openwrt-luci-kcp-udp
@@ -88,8 +100,8 @@ git clone --depth=1 https://github.com/destan19/OpenAppFilter
 git clone --depth=1 https://github.com/NateLol/luci-app-oled
 
 # Add driver for rtl8821cu & rtl8812au-ac
-svn co https://github.com/project-openwrt/openwrt/branches/master/package/ctcgfw/rtl8812au-ac
-svn co https://github.com/project-openwrt/openwrt/branches/master/package/ctcgfw/rtl8821cu
+gh_get_dir https://github.com/project-openwrt/openwrt.git package/ctcgfw/rtl8812au-ac rtl8812au-ac
+gh_get_dir https://github.com/project-openwrt/openwrt.git package/ctcgfw/rtl8821cu rtl8821cu
 popd
 
 # Mod zzz-default-settings
@@ -102,19 +114,19 @@ popd
 # Fix libssh
 pushd feeds/packages/libs
 rm -rf libssh
-svn co https://github.com/openwrt/packages/trunk/libs/libssh
+gh_get_dir https://github.com/openwrt/packages.git libs/libssh libssh
 popd
 
 # Use Lienol's https-dns-proxy package
 pushd feeds/packages/net
 rm -rf https-dns-proxy
-svn co https://github.com/Lienol/openwrt-packages/trunk/net/https-dns-proxy
+gh_get_dir https://github.com/Lienol/openwrt-packages.git net/https-dns-proxy https-dns-proxy
 popd
 
 # Use snapshots syncthing package
 pushd feeds/packages/utils
 rm -rf syncthing
-svn co https://github.com/openwrt/packages/trunk/utils/syncthing
+gh_get_dir https://github.com/openwrt/packages.git utils/syncthing syncthing
 popd
 
 # Fix mt76 wireless driver
