@@ -57,7 +57,8 @@ env:
 jobs:
   build:
     name: 编译OpenWrt-lede固件
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
 
     steps:
     - name: 准备结束
