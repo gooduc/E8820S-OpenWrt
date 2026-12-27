@@ -213,3 +213,13 @@ if [ -d "$FFMPEG_PATCH_DIR" ]; then
  frame_thread_encoder_deps="encoders threads"
 EOF
 fi
+
+# FIX: coolsnowwolf/luci 的 luci-app-airplay2 依赖 +shairport-sync-openssl，
+# 却同时打包 etc/config/shairport-sync 与 etc/init.d/shairport-sync，
+# 与 feeds/packages/sound/shairport-sync 冲突，apk 安装阶段报：
+#   ERROR: luci-app-airplay2: trying to overwrite etc/config/shairport-sync owned by shairport-sync-openssl
+# 移除 luci-app-airplay2 中的重复文件，由 shairport-sync-openssl 统一提供后端与配置。
+rm -f feeds/luci/applications/luci-app-airplay2/root/etc/config/shairport-sync \
+      feeds/luci/applications/luci-app-airplay2/root/etc/init.d/shairport-sync
+rm -f build_dir/target-*/luci-app-airplay2/root/etc/config/shairport-sync \
+      build_dir/target-*/luci-app-airplay2/root/etc/init.d/shairport-sync
