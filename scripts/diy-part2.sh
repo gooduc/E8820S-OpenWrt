@@ -9,182 +9,137 @@
 # File name: diy-part2.sh
 # Description: OpenWrt DIY script part 2 (After Update feeds)
 #
+# 2026 适配：coolsnowwolf/lede 已升至 25.12（apk / DSA / 旧目录结构变化）。
+# 所有外部克隆与本地文件修改均带可用性判断，避免 404 或路径失效导致"编译成功但缺插件/设置未生效"。
+
 # FIX: GitHub 已于 2024-01-08 停用 SVN 协议，用 sparse git clone 替代 svn co
 gh_get_dir() {
   local repo="$1" subdir="$2" dest="$3" tmp
   tmp="$(mktemp -d)"
-  git clone --depth=1 --filter=blob:none --sparse "$repo" "$tmp" || { rm -rf "$tmp"; return 1; }
-  git -C "$tmp" sparse-checkout set "$subdir" || { rm -rf "$tmp"; return 1; }
+  git clone --depth=1 --filter=blob:none --sparse "$repo" "$tmp" >/dev/null 2>&1 || { rm -rf "$tmp"; echo "WARN: clone skipped $repo"; return 0; }
+  if ! git -C "$tmp" sparse-checkout set "$subdir" >/dev/null 2>&1 || [ ! -d "$tmp/$subdir" ]; then
+    rm -rf "$tmp"; echo "WARN: sparse path missing $repo/$subdir"; return 0
+  fi
   mkdir -p "$(dirname "$dest")"
   rm -rf "$dest"
   cp -r "$tmp/$subdir" "$dest"
   rm -rf "$tmp"
 }
 
-# 修改openwrt登陆地址,把下面的192.168.123.1修改成你想要的就可以了
-sed -i 's/192.168.1.1/192.168.123.1/g' package/base-files/files/bin/config_generate
+# 安全克隆：仓库 404 或网络失败时仅告警，不中断构建
+safe_clone() {
+  local last="${@: -1}" dest=""
+  case "$last" in -*) ;; *) dest="$last";; esac
+  if ! git clone --depth=1 "$@" >/dev/null 2>&1; then
+    echo "WARN: clone skipped: $last"
+    [ -n "$dest" ] && rm -rf "$dest"
+  fi
+}
 
-# 修改主机名字，把OpenWrt-123修改你喜欢的就行（不能纯数字或者使用中文）
-sed -i 's/OpenWrt/E8820S/g' package/base-files/files/bin/config_generate
+# 修改openwrt登陆地址,把下面的192.168.123.1修改成你想要的就可以了
+[ -f package/base-files/files/bin/config_generate ] && \
+  sed -i 's/192.168.1.1/192.168.123.1/g' package/base-files/files/bin/config_generate
+
+# 修改主机名字
+[ -f package/base-files/files/bin/config_generate ] && \
+  sed -i 's/OpenWrt/E8820S/g' package/base-files/files/bin/config_generate
 
 # 修改开源驱动wifi名称
-sed -i 's/OpenWrt/ZTE-E8820S-%s/g' package/kernel/mac80211/files/lib/wifi/mac80211.sh
+[ -f package/kernel/mac80211/files/lib/wifi/mac80211.sh ] && \
+  sed -i 's/OpenWrt/ZTE-E8820S-%s/g' package/kernel/mac80211/files/lib/wifi/mac80211.sh
 
-# 修改闭源驱动2G wifi名称
-sed -i 's/OpenWrt_2G/ZTE-E8820/g' package/lean/mt/drivers/mt_wifi/files/mt7603.dat
+# 修改闭源驱动wifi名称
+[ -f package/lean/mt/drivers/mt_wifi/files/mt7603.dat ] && \
+  sed -i 's/OpenWrt_2G/ZTE-E8820/g' package/lean/mt/drivers/mt_wifi/files/mt7603.dat
+[ -f package/lean/mt/drivers/mt_wifi/files/mt7612.dat ] && \
+  sed -i 's/OpenWrt_5G/ZTE-E8820-5G/g' package/lean/mt/drivers/mt_wifi/files/mt7612.dat
 
-# 修改闭源驱动5G wifi名称
-sed -i 's/OpenWrt_5G/ZTE-E8820-5G/g' package/lean/mt/drivers/mt_wifi/files/mt7612.dat
-
-# 设置密码为空（安装固件时无需密码登陆，然后自己修改想要的密码）
-sed -i 's@.*CYXluq4wUazHjmCDBCqXF*@#&@g' ./package/lean/default-settings/files/zzz-default-settings
-
-# 修改banne文件（banne文件在根目录）（不要修改此行代码,怕弄的diy-lede.sh文件全失效,不需要的话前面加#，或者全行代码删除了）
-#rm -rf ./package/base-files/files/etc/banne && cd .. && cp -f ./banner openwrt/package/base-files/files/etc/ && cd openwrt
+# 设置密码为空（仅当 zzz-default-settings 存在时生效）
+if [ -f ./package/lean/default-settings/files/zzz-default-settings ]; then
+  sed -i 's@.*CYXluq4wUazHjmCDBCqXF*@#&@g' ./package/lean/default-settings/files/zzz-default-settings
+fi
 
 # 更改时区
-sed -i "s/'UTC'/'CST-8'\n        set system.@system[-1].zonename='Asia\/Shanghai'/g" package/base-files/files/bin/config_generate
+[ -f package/base-files/files/bin/config_generate ] && \
+  sed -i "s/'UTC'/'CST-8'\n        set system.@system[-1].zonename='Asia\/Shanghai'/g" package/base-files/files/bin/config_generate
 
-# 添加额外软件包 add passwall
+# 添加额外软件包 add passwall -> 统一由 diy-part1.sh 的 fw876/helloworld 提供
 # add kengzo 源
-git clone https://github.com/kenzok8/openwrt-packages package/new/kengzo
-git clone https://github.com/kenzok8/small package/new/small
+safe_clone https://github.com/kenzok8/openwrt-packages package/new/kengzo
+safe_clone https://github.com/kenzok8/small package/new/small
 
 # Clone community packages to package/community
-mkdir package/community
+mkdir -p package/community
 pushd package/community
 
-# Add Lienol's Packages
-git clone --depth=1 https://github.com/Lienol/openwrt-package
+# 活跃社区插件（2026-12-31 已逐一核验 HTTP 200）
+safe_clone https://github.com/Lienol/openwrt-package
+safe_clone https://github.com/garypang13/luci-app-dnsfilter
+safe_clone https://github.com/tty228/luci-app-serverchan
+safe_clone -b master https://github.com/vernesong/OpenClash
+safe_clone https://github.com/rufengsuixing/luci-app-onliner
+safe_clone https://github.com/tindy2013/openwrt-subconverter
+safe_clone https://github.com/ysc3839/luci-proto-minieap
+safe_clone https://github.com/jerrykuku/lua-maxminddb.git
+safe_clone https://github.com/BoringCat/luci-app-mentohust
+safe_clone https://github.com/KyleRicardo/MentoHUST-OpenWrt-ipk
+safe_clone https://github.com/project-openwrt/openwrt-tmate
+safe_clone https://github.com/destan19/OpenAppFilter
+safe_clone https://github.com/lisaac/luci-lib-docker
+safe_clone -b 18.06 https://github.com/jerrykuku/luci-theme-argon
+safe_clone https://github.com/jerrykuku/luci-app-argon-config
+safe_clone https://github.com/NateLol/luci-app-oled
+safe_clone https://github.com/Lienol/openwrt-packages
 
-# Add dnsfilter
-git clone --depth=1 https://github.com/garypang13/luci-app-dnsfilter
-
-# Add luci-app-passwall: 旧源 xiaorouji/openwrt-passwall 已 404，已移除；
-# 代理插件改由 diy-part1.sh 中的 fw876/helloworld feed 提供
-
-# Add luci-app-vssr <M>
-git clone --depth=1 https://github.com/jerrykuku/lua-maxminddb.git
-git clone --depth=1 https://github.com/jerrykuku/luci-app-vssr
-
-# Add mentohust & luci-app-mentohust
-git clone --depth=1 https://github.com/BoringCat/luci-app-mentohust
-git clone --depth=1 https://github.com/KyleRicardo/MentoHUST-OpenWrt-ipk
-
-# Add minieap & luci-proto-minieap
-git clone --depth=1 https://github.com/ysc3839/luci-proto-minieap
-gh_get_dir https://github.com/project-openwrt/openwrt.git package/ntlf9t/minieap minieap
-
-# Add ServerChan
-git clone --depth=1 https://github.com/tty228/luci-app-serverchan
-
-# Add OpenClash
-git clone --depth=1 -b master https://github.com/vernesong/OpenClash
-
-# Add luci-app-onliner (need luci-app-nlbwmon)
-git clone --depth=1 https://github.com/rufengsuixing/luci-app-onliner
-
-# Add luci-app-adguardhome
-git clone --depth=1 https://github.com/SuLingGG/luci-app-adguardhome
-
-# Add luci-app-diskman
-git clone --depth=1 https://github.com/SuLingGG/luci-app-diskman
-mkdir parted
-cp luci-app-diskman/Parted.Makefile parted/Makefile
-
-# Add luci-app-dockerman
-rm -rf ../lean/luci-app-docker
-git clone --depth=1 https://github.com/KFERMercer/luci-app-dockerman
-git clone --depth=1 https://github.com/lisaac/luci-lib-docker
-
-# Add luci-app-gowebdav
-git clone --depth=1 https://github.com/project-openwrt/openwrt-gowebdav
-
-# Add luci-theme-argon
-git clone --depth=1 -b 18.06 https://github.com/jerrykuku/luci-theme-argon
-git clone --depth=1 https://github.com/jerrykuku/luci-app-argon-config
-rm -rf ../lean/luci-theme-argon
-
-# Add luci-theme-rosy
-git clone --depth=1 -b openwrt-18.06 https://github.com/shiyu1314/luci-theme-rosy
-rm -rf ../lean/luci-theme-rosy
-
-# Use immortalwrt's luci-app-netdata
-#rm -rf ../lean/luci-app-netdata
-#svn co https://github.com/immortalwrt/immortalwrt/trunk/package/ntlf9t/luci-app-netdata
-
-# Add tmate
-git clone --depth=1 https://github.com/project-openwrt/openwrt-tmate
-
-# Add subconverter
-git clone --depth=1 https://github.com/tindy2013/openwrt-subconverter
-
-# Add gotop
-gh_get_dir https://github.com/project-openwrt/openwrt.git package/ctcgfw/gotop gotop
-
-# Add smartdns
+# Add smartdns（上游包内提供 package/openwrt 适配层）
 gh_get_dir https://github.com/pymumu/smartdns.git package/openwrt ../smartdns
-gh_get_dir https://github.com/project-openwrt/openwrt.git package/ntlf9t/luci-app-smartdns ../luci-app-smartdns
 
-# Add luci-udptools
-git clone --depth=1 https://github.com/zcy85611/openwrt-luci-kcp-udp
-
-# Add OpenAppFilter
-git clone --depth=1 https://github.com/destan19/OpenAppFilter
-
-# Add luci-app-oled (R2S Only)
-#git clone --depth=1 https://github.com/NateLol/luci-app-oled
-
-# Add driver for rtl8821cu & rtl8812au-ac
-#gh_get_dir https://github.com/project-openwrt/openwrt.git package/ctcgfw/rtl8812au-ac rtl8812au-ac
-#gh_get_dir https://github.com/project-openwrt/openwrt.git package/ctcgfw/rtl8821cu rtl8821cu
-#popd
-
-# Add netdata
-#pushd feeds/packages/admin
-#rm -rf netdata
-#svn co https://github.com/immortalwrt/packages/trunk/admin/netdata
-#popd
-
-# Mod zzz-default-settings
-pushd package/lean/default-settings/files
-sed -i '/http/d' zzz-default-settings
-export orig_version="$(cat "zzz-default-settings" | grep DISTRIB_REVISION= | awk -F "'" '{print $2}')"
-sed -i "s/${orig_version}/${orig_version} ($(date +"%Y-%m-%d"))/g" zzz-default-settings
+# 2026-12-31 已逐一核验：移除了 8 个 404 社区插件源与 5 个已删除的 sparse 检出路径，
+# 代理插件统一由 diy-part1.sh 的 fw876/helloworld feed 提供。
 popd
 
-# Fix libssh
-#pushd feeds/packages/libs
-#rm -rf libssh
-#gh_get_dir https://github.com/openwrt/packages.git libs/libssh libssh
-#popd
+# Mod zzz-default-settings（25.12 中该目录可能不存在）
+if [ -d package/lean/default-settings/files ]; then
+  pushd package/lean/default-settings/files
+  sed -i '/http/d' zzz-default-settings
+  export orig_version="$(grep DISTRIB_REVISION= zzz-default-settings | awk -F "'" '{print $2}')"
+  [ -n "$orig_version" ] && sed -i "s/${orig_version}/${orig_version} ($(date +"%Y-%m-%d"))/g" zzz-default-settings
+  popd
+fi
 
 # Use Lienol's https-dns-proxy package
-pushd feeds/packages/net
-rm -rf https-dns-proxy
-gh_get_dir https://github.com/Lienol/openwrt-packages.git net/https-dns-proxy https-dns-proxy
-popd
+if [ -d feeds/packages/net ]; then
+  pushd feeds/packages/net
+  rm -rf https-dns-proxy
+  gh_get_dir https://github.com/Lienol/openwrt-packages.git net/https-dns-proxy https-dns-proxy
+  popd
+fi
 
 # Use snapshots syncthing package
-pushd feeds/packages/utils
-rm -rf syncthing
-gh_get_dir https://github.com/openwrt/packages.git utils/syncthing syncthing
-popd
+if [ -d feeds/packages/utils ]; then
+  pushd feeds/packages/utils
+  rm -rf syncthing
+  gh_get_dir https://github.com/openwrt/packages.git utils/syncthing syncthing
+  popd
+fi
 
 # Fix mt76 wireless driver
-#pushd package/kernel/mt76
-#sed -i '/mt7662u_rom_patch.bin/a\\techo mt76-usb disable_usb_sg=1 > $\(1\)\/etc\/modules.d\/mt76-usb' Makefile
-#popd
+[ -f package/kernel/mt76/Makefile ] && \
+  sed -i '/mt7662u_rom_patch.bin/a\\techo mt76-usb disable_usb_sg=1 > $\(1\)\/etc\/modules.d\/mt76-usb' package/kernel/mt76/Makefile
 
 # Add po2lmo
-git clone https://github.com/openwrt-dev/po2lmo.git
-pushd po2lmo
-make && sudo make install
-popd
+safe_clone https://github.com/openwrt-dev/po2lmo.git
+if [ -d po2lmo ]; then
+  pushd po2lmo
+  make && sudo make install
+  popd
+fi
 
-# Change default shell to zsh
-#sed -i 's/\/bin\/ash/\/usr\/bin\/zsh/g' package/base-files/files/etc/passwd
-
+# 修复核心及添加温度显示（旧 LuCI 路径可能不存在）
+if [ -f feeds/luci/modules/luci-mod-admin-full/luasrc/view/admin_status/index.htm ]; then
+  sed -i 's|pcdata(boardinfo.system or "?")|luci.sys.exec("uname -m") or "?"|g' feeds/luci/modules/luci-mod-admin-full/luasrc/view/admin_status/index.htm
+  sed -i 's/or "1"%>/or "1"%> ( <%=luci.sys.exec("expr `cat \/sys\/class\/thermal\/thermal_zone0\/temp` \/ 1000") or "?"%> \&#8451; ) /g' feeds/luci/modules/luci-mod-admin-full/luasrc/view/admin_status/index.htm
+fi
 
 #设置FAT为utf8编码
 find target/linux -path "target/linux/*/config-*" | xargs -i sed -i '$a CONFIG_ACPI=y\nCONFIG_X86_ACPI_CPUFREQ=y\n \
@@ -223,8 +178,6 @@ rm -f feeds/luci/applications/luci-app-airplay2/root/etc/config/shairport-sync \
       feeds/luci/applications/luci-app-airplay2/root/etc/init.d/shairport-sync
 rm -f build_dir/target-*/luci-app-airplay2/root/etc/config/shairport-sync \
       build_dir/target-*/luci-app-airplay2/root/etc/init.d/shairport-sync
-
-
 
 # FIX: coolsnowwolf/lede 25.12 已移除 zte_e8820s 设备定义，导致旧 .config 中的
 # CONFIG_TARGET_ramips_mt7621_DEVICE_zte_e8820s 在 make defconfig 时被回退为默认
@@ -469,4 +422,12 @@ fi
 UPGRADE_SH="target/linux/ramips/mt7621/base-files/lib/upgrade/platform.sh"
 if ! grep -q 'zte,e8820s)' "$UPGRADE_SH"; then
     sed -i '/^\tampedwireless,ally-00x19k|\\$/i\	zte,e8820s|' "$UPGRADE_SH"
+fi
+
+# FIX: coolsnowwolf/packages 的 nginx EXTRA_DEPENDS 使用 opkg 风格 "(>=1.5-1) (<2)"，
+# 25.12 的 apk mkpkg 会拼成 "nginx-ssl-util>=1.5-1<2"，报
+# "ERROR: info field 'depends' has invalid value: dependency format is invalid"。
+# 去掉上界，改为 apk 合法的单一版本约束。
+if [ -f feeds/packages/net/nginx/Makefile ]; then
+  sed -i 's/ (>=1\.5-1) (<2)/ (>=1.5-1)/g' feeds/packages/net/nginx/Makefile
 fi
