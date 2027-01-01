@@ -431,3 +431,17 @@ fi
 if [ -f feeds/packages/net/nginx/Makefile ]; then
   sed -i 's/ (>=1\.5-1) (<2)/ (>=1.5-1)/g' feeds/packages/net/nginx/Makefile
 fi
+
+# FIX: coolsnowwolf/packages 在 MIPS 上只能选 NODEJS_12 (v12.22.12)，
+# 其 configure 强制要求 Python 2.7（报 "Please use Python 2.7"），
+# 而 OpenWrt 25.12 仅提供 python3/host，node 12 无法编译。
+# 禁用 node 及依赖它的 NodeJS 版插件；网易云解锁保留不依赖 node 的 Go 版
+# (UnblockNeteaseMusic-Go / CONFIG_UnblockNeteaseMusic_Go)。
+for sym in \
+  CONFIG_PACKAGE_node CONFIG_PACKAGE_node-npm \
+  CONFIG_PACKAGE_UnblockNeteaseMusic CONFIG_UnblockNeteaseMusic_NodeJS \
+  CONFIG_PACKAGE_luci-app-unblockmusic CONFIG_PACKAGE_luci-app-unblockneteasemusic; do
+  sed -i "s/^${sym}=[ym]$/# ${sym} is not set/" .config
+done
+# 兜底：移除 node 的 feeds 软链接，防止依赖方在 defconfig 时再次拉起 node 编译
+rm -f package/feeds/packages/node package/feeds/packages/node-npm
