@@ -445,3 +445,11 @@ for sym in \
 done
 # 兜底：移除 node 的 feeds 软链接，防止依赖方在 defconfig 时再次拉起 node 编译
 rm -f package/feeds/packages/node package/feeds/packages/node-npm
+
+# FIX: 25.12 将 miniupnpd 拆分为 miniupnpd-iptables / miniupnpd-nftables，
+# 新版 luci-app-upnp 依赖 +miniupnpd-nftables，旧 .config 缺少该符号，
+# apk 安装阶段报 "miniupnpd-nftables (no such package): required by luci-app-upnp"。
+if grep -q '^CONFIG_PACKAGE_luci-app-upnp=y' .config; then
+  grep -q '^CONFIG_PACKAGE_miniupnpd-nftables=y' .config || \
+    echo 'CONFIG_PACKAGE_miniupnpd-nftables=y' >> .config
+fi
