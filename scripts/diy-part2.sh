@@ -434,6 +434,58 @@ if [ -f "$SWITCH_MAP_SH" ] && ! grep -q 'zte,e8820s)' "$SWITCH_MAP_SH"; then
     awk '/^\tadslr,g7\|\\$/{print "\tzte,e8820s|\\"} {print}' "$SWITCH_MAP_SH" > "$SWITCH_MAP_SH.tmp" && mv "$SWITCH_MAP_SH.tmp" "$SWITCH_MAP_SH"
 fi
 
+# FIX: 运行时兜底——首次启动时按内核实际创建的网卡建立 br-lan / DHCP，
+# 避免 25.12 的 ucidef_add_switch(switch0.1) 与 DSA 端口(lan1..lan4)视图不一致
+# 导致 br-lan 无有效端口、电脑无法获取地址。仅对 zte,e8820s 生效。
+mkdir -p package/base-files/files/etc/uci-defaults
+cat > package/base-files/files/etc/uci-defaults/99-e8820s-network <<'E8820S_NET_EOF'
+#!/bin/sh
+board=$(cat /tmp/sysinfo/board_name 2>/dev/null)
+[ "$board" = "zte,e8820s" ] || exit 0
+
+ports=""
+for p in lan1 lan2 lan3 lan4; do
+	[ -d "/sys/class/net/$p" ] && ports="${ports:+$ports }$p"
+done
+[ -n "$ports" ] || [ -d /sys/class/net/switch0.1 ] && {
+	[ -n "$ports" ] || ports="switch0.1"
+}
+[ -n "$ports" ] || exit 0
+
+# 删除 config_generate 生成的 br-lan 设备段（含匿名 @device 段）
+for s in $(uci -q show network | sed -n "s/^network\.\(@device\[[0-9]*\]\)\.name='br-lan'$/\1/p"); do
+	uci -q delete "network.$s"
+done
+uci -q delete network.br_lan
+uci add network device
+uci set network.@device[-1].name='br-lan'
+uci set network.@device[-1].type='bridge'
+for p in $ports; do uci add_list network.@device[-1].ports="$p"; done
+
+uci -q delete network.lan
+uci set network.lan='interface'
+uci set network.lan.device='br-lan'
+uci set network.lan.proto='static'
+uci set network.lan.ipaddr='192.168.123.1'
+uci set network.lan.netmask='255.255.255.0'
+
+uci -q delete network.wan
+uci set network.wan='interface'
+uci set network.wan.device='eth1'
+uci set network.wan.proto='dhcp'
+uci commit network
+
+uci -q delete dhcp.lan
+uci set dhcp.lan='dhcp'
+uci set dhcp.lan.interface='lan'
+uci set dhcp.lan.start='100'
+uci set dhcp.lan.limit='150'
+uci set dhcp.lan.leasetime='12h'
+uci commit dhcp
+exit 0
+E8820S_NET_EOF
+chmod +x package/base-files/files/etc/uci-defaults/99-e8820s-network
+
 # FIX: coolsnowwolf/packages 的 nginx EXTRA_DEPENDS 使用 opkg 风格 "(>=1.5-1) (<2)"，
 # 25.12 的 apk mkpkg 会拼成 "nginx-ssl-util>=1.5-1<2"，报
 # "ERROR: info field 'depends' has invalid value: dependency format is invalid"。
