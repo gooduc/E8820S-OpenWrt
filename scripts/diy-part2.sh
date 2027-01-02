@@ -424,6 +424,16 @@ if ! grep -q 'zte,e8820s)' "$UPGRADE_SH"; then
     sed -i '/^\tampedwireless,ally-00x19k|\\$/i\	zte,e8820s|' "$UPGRADE_SH"
 fi
 
+# FIX: 25.12 的 02_network 调用 ramips_switch_map() 按 board_name 映射交换机端口；
+# 缺少 zte,e8820s 时 ramips_switch_interface 直接 return 1，/etc/board.json 不含
+# network.lan 与 switch0，/etc/config/network 只有 loopback，刷机后 LAN 口无
+# br-lan / 192.168.123.1 / DHCP，电脑无法获取地址。
+# 按 DTS 的 port@0..3=lan1..lan4、gmac1(ethphy4)=wan(eth1) 补齐映射。
+SWITCH_MAP_SH="target/linux/ramips/mt7621/base-files/lib/ramips-switch.sh"
+if [ -f "$SWITCH_MAP_SH" ] && ! grep -q 'zte,e8820s)' "$SWITCH_MAP_SH"; then
+    awk '/^\tadslr,g7\|\\$/{print "\tzte,e8820s|\\"} {print}' "$SWITCH_MAP_SH" > "$SWITCH_MAP_SH.tmp" && mv "$SWITCH_MAP_SH.tmp" "$SWITCH_MAP_SH"
+fi
+
 # FIX: coolsnowwolf/packages 的 nginx EXTRA_DEPENDS 使用 opkg 风格 "(>=1.5-1) (<2)"，
 # 25.12 的 apk mkpkg 会拼成 "nginx-ssl-util>=1.5-1<2"，报
 # "ERROR: info field 'depends' has invalid value: dependency format is invalid"。
